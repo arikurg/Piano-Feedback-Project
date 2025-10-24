@@ -150,7 +150,11 @@ class PitchDetectionState extends State<PitchDetectionPage> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Text("Pitch: $noteOctave", style: TextStyle(fontSize: 20)),
-            ]
+              Text("Note: $note", style: TextStyle(fontSize:18)),
+              Text("Octave: $octave", style: TextStyle(fontSize: 18)),
+              Text("Midi Note: $midiNote", style: TextStyle(fontSize: 18)),
+              !isRecording ? _startButton(size) : Text("Blank"),
+            ],
           ),
         ),
       ),
