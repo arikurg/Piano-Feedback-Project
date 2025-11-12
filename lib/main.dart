@@ -5,8 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_pitch_detection/flutter_pitch_detection.dart';
 import 'dart:core';
 
-// int to store song length
-int songLengthInEights = 100;
 // Add list of song below here later to reference(First 8 eight notes are empty to leave 4 beats of rest at the beginning of recordings)
 var referenceFrequencies = [0, 0, 0, 0, 0, 0, 0, 0,
                             0, 0, 0, 0, 0, 0, 0, 0];
@@ -14,14 +12,13 @@ var referenceFrequencies = [0, 0, 0, 0, 0, 0, 0, 0,
 var referenceFingerings = [0, 0, 0, 0, 0, 0, 0, 0,
                             0, 0, 0, 0, 0, 0, 0, 0];
 
-// Pitch detector
-final pitchDetector = FlutterPitchDetection();
+var recordedFrequencies;
 
+int BPM = 60;
 
-
-void main() {
+void main() async {
   // Create list of recorded frequencies
-  var recordedFrequencies = List.filled(songLengthInEights, 0.0);
+  recordedFrequencies = List.filled(referenceFingerings.length, 0);
   
   runApp(const MainApp());
 }
@@ -52,79 +49,98 @@ class PitchDetectionPage extends StatefulWidget {
 }
 
 // Class to get and display current pitch within 100 ms
-class PitchDetectionState extends State<PitchDetectionPage> {
+class PitchDetectionState extends State<PitchDetectionPage> {  
   double? _frequency;
 
   StreamSubscription<Map<String, dynamic>>? _pitchSubscription;
+  // Pitch detector
+  final pitchDetector = FlutterPitchDetection();
 
-  // Constants copied from flutter_pitch_detection documentation
-  String note = "";
   int midiNote = 0;
-  double frequency = 0;
-  String noteOctave = "";
-  int octave = 0;
-  double toleranceCents = 0.6;
+
   bool isRecording = false;
-  bool isOnPitch = false;
-  int accuracy = 0;
-  double volume = 0;
-  double volumeDbFS = 0;
-  Uint8List? pcmData;
-  List<double>? streamData;
-  double pitchDeviation = 0;
-  // End of copies
+
+  final stopwatch = Stopwatch();
+  int targetIndex = 0;
+  double eightNoteMS = 1000 / (BPM / 60) / 2;
 
   @override
   void initState() {
     super.initState();
   }
 
+  // Function to get MIDI note from the recording
   void startRecording() async {
-    // Most of this function is copied from the flutter_pitch_detection documentation
-    if (!isRecording) {
+    targetIndex = 0;
+    try {
+      await pitchDetector.startDetection();
+    } catch (e) {
+      debugPrint("Start Recording Error: $e");
+    }
+    stopwatch.start();
+
+    // Setup for the tempo as for some reason going straight into the recording makes the stopwatch immediate
+    while (targetIndex < 5) {
+      if (stopwatch.elapsedMilliseconds >= (eightNoteMS).round()) {
+        targetIndex++;
+        stopwatch.reset();
+      }
+      if (stopwatch.elapsedMilliseconds > (eightNoteMS).round()) {
+        stopwatch.reset();
+      }
+    }
+    targetIndex = 0;
+    stopwatch.stop();
+    stopwatch.reset();
+
+    stopwatch.start();
+    while (targetIndex < referenceFrequencies.length) {
+      // Most of this function is copied from the flutter_pitch_detection documentation
       try {
-        await pitchDetector.startDetection();
+        
+        if (stopwatch.elapsedMilliseconds >= (eightNoteMS).round()) {
+          recordedFrequencies[targetIndex] = midiNote;
+          targetIndex = targetIndex + 1;
+          if (stopwatch.elapsedMilliseconds > (eightNoteMS).round()) {
+            stopwatch.reset();
+          }
+        }
 
+        if (stopwatch.elapsedMilliseconds > (eightNoteMS).round()) {
+          targetIndex++;
+          stopwatch.reset();
+        }
+
+        int newMidiNote = await pitchDetector.getMidiNote();
         setState(() {
-          isRecording = true;
+          if (newMidiNote < 0) {
+            midiNote = 0;
+          } else {
+            midiNote = newMidiNote;
+          }
         });
-
-        pitchDetector.setParameters(
-          toleranceCents: 0.6,
-          bufferSize: 8196,
-          sampleRate: 44100,
-          minPrecision: 0.8,
-          a4Reference: 440.0,
-        );
-
-        _pitchSubscription = pitchDetector.onPitchDetected.listen((data) async {
-          final stream = await pitchDetector.getRawDataFromStream();
-          final pcm = await pitchDetector.getRawPcmDataFromStream();
-
-          setState(() {
-            noteOctave = data['noteOctave'] ?? "";
-            note = data['note'] ?? "";
-            octave = data['octave'] ?? 0;
-            midiNote = data['midiNote'] ?? 0;
-            frequency = data['frequency'] ?? 0;
-
-            accuracy = data['accuracy'] ?? 0;
-            pitchDeviation = data['pitchDeviation'] ?? 0;
-            isOnPitch = data['isOnPitch'] ?? false;
-            volume = data['volume'] ?? 0;
-            volumeDbFS = data['volumeDbFS'] ?? 0;
-
-            streamData = stream;
-            pcmData = pcm;
-          });
-        });
-
+ 
       } catch (e) {
         debugPrint("Start Recording Error: $e");
       }
     }
+    stopwatch.stop();
+    try {
+      await _pitchSubscription?.cancel();
+      _pitchSubscription = null;
+
+      await pitchDetector.stopDetection();
+      setState(() {
+        isRecording = false;
+      });
+    }
+    catch (e) {
+      debugPrint("Stop Recording Error: $e");
+    }
+    print(recordedFrequencies);
   }
 
+  // Debugging button to start recording the audio
   Widget _startButton(Size size) {
     return SizedBox (
       height: size.height * 0.1,
@@ -140,7 +156,7 @@ class PitchDetectionState extends State<PitchDetectionPage> {
   @override
   Widget build(BuildContext context) {
     Size size = MediaQuery.of(context).size;
-
+    
     return MaterialApp(
       home: Scaffold(
         appBar: AppBar(title: const Text('Pitch detector')),
@@ -149,9 +165,8 @@ class PitchDetectionState extends State<PitchDetectionPage> {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text("Pitch: $noteOctave", style: TextStyle(fontSize: 20)),
-              Text("Note: $note", style: TextStyle(fontSize:18)),
-              Text("Octave: $octave", style: TextStyle(fontSize: 18)),
+              Text("Current Index: $targetIndex", style: TextStyle(fontSize: 20)),
+              Text("", style: TextStyle(fontSize:18)),
               Text("Midi Note: $midiNote", style: TextStyle(fontSize: 18)),
               !isRecording ? _startButton(size) : Text("Blank"),
             ],
