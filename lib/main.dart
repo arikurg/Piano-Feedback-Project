@@ -7,14 +7,30 @@ import 'dart:core';
 
 // Add list of song below here later to reference(First 8 eight notes are empty to leave 4 beats of rest at the beginning of recordings)
 var referenceFrequencies = [0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0];
+                            0, 0, 0, 0, 0, 0, 0, 0,
+                            48, 48, 50, 50, 52, 52, 53, 53,
+                            55, 55, 55, 55, 52, 52, 52, 52,
+                            55, 55, 52, 52, 48, 48, 52, 52,
+                            43, 43, 43, 43, 43, 43, 43, 43,
+                            48, 48, 50, 50, 52, 52, 48, 48,
+                            50, 50, 52, 52, 53, 53, 50, 50,
+                            55, 55, 53, 53, 52, 52, 50, 50,
+                            48, 48, 48, 48, 48, 48, 48, 48];
 // Also add associated list of finger numbers (1 - thumb, 5 - pinky)
 var referenceFingerings = [0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0];
+                            0, 0, 0, 0, 0, 0, 0, 0,
+                            1, 1, 2, 2, 3, 3, 4, 4,
+                            5, 5, 5, 5, 3, 3, 3, 3,
+                            5, 5, 4, 4, 3, 3, 5, 5,
+                            1, 1, 1, 1, 1, 1, 1, 1,
+                            2, 2, 3, 3, 4, 4, 1, 1,
+                            2, 2, 3, 3, 4, 4, 2, 2,
+                            5, 5, 4, 4, 3, 3, 2, 2,
+                            1, 1, 1, 1, 1, 1, 1, 1];
 
 var recordedFrequencies;
 
-int BPM = 60;
+int BPM = 100;
 
 void main() async {
   // Create list of recorded frequencies
