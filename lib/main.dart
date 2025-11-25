@@ -210,6 +210,7 @@ class PitchDetectionState extends State<PitchDetectionPage> {
   bool isRecording = false;
   int currentIndex = 0;
   String statusMessage = "Ready";
+  bool startOfRecording = true;
 
   @override
   void initState() {
@@ -230,13 +231,14 @@ class PitchDetectionState extends State<PitchDetectionPage> {
       currentIndex = 0;
       statusMessage = "Get Ready...";
       recordedFrequencies = List.filled(widget.selectedSong.midiNotes.length, 0);
+      startOfRecording = true;
     });
 
     try { await pitchDetector.startDetection(); } catch (e) { debugPrint("$e"); }
 
-    double eightNoteDurationMs = (60000 / widget.selectedSong.bpm) / 2;
+    double eightNoteDurationMs = (60000 / widget.selectedSong.bpm);
     int ticks = 0;
-    int preRollBeats = 4; 
+    int preRollBeats = 8; 
 
     _recordingTimer = Timer.periodic(Duration(milliseconds: eightNoteDurationMs.round()), (timer) async {
       if (!mounted) return;
@@ -245,18 +247,21 @@ class PitchDetectionState extends State<PitchDetectionPage> {
         setState(() => statusMessage = "Starts in: ${preRollBeats - ticks}");
         ticks++;
         return;
-      }
-
-      if (currentIndex < widget.selectedSong.midiNotes.length) {
+      } else if (currentIndex < widget.selectedSong.midiNotes.length) {
         int detectedNote = 0;
-        try { detectedNote = await pitchDetector.getMidiNote(); } catch (e) {}
+        try { detectedNote = await pitchDetector.getMidiNote() + 12; } catch (e) {}
         if (detectedNote > 108) detectedNote = 0;
 
         setState(() {
           statusMessage = "Recording...";
           currentMidiNote = detectedNote > 0 ? detectedNote : 0;
           recordedFrequencies[currentIndex] = currentMidiNote;
-          currentIndex++;
+          if (startOfRecording) {
+            startOfRecording = false;
+          }
+          else {
+            currentIndex++;
+          }
         });
       } else {
         finishRecording();
