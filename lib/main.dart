@@ -1,192 +1,371 @@
 import 'dart:async';
-import 'package:flutter/services.dart';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_pitch_detection/flutter_pitch_detection.dart';
-import 'dart:core';
+import 'midi_util.dart'; // Ensure this matches your file name
 
-// Add list of song below here later to reference(First 8 eight notes are empty to leave 4 beats of rest at the beginning of recordings)
-var referenceFrequencies = [0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0,
-                            48, 48, 50, 50, 52, 52, 53, 53,
-                            55, 55, 55, 55, 52, 52, 52, 52,
-                            55, 55, 52, 52, 48, 48, 52, 52,
-                            43, 43, 43, 43, 43, 43, 43, 43,
-                            48, 48, 50, 50, 52, 52, 48, 48,
-                            50, 50, 52, 52, 53, 53, 50, 50,
-                            55, 55, 53, 53, 52, 52, 50, 50,
-                            48, 48, 48, 48, 48, 48, 48, 48];
-// Also add associated list of finger numbers (1 - thumb, 5 - pinky)
-var referenceFingerings = [0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0,
-                            1, 1, 2, 2, 3, 3, 4, 4,
-                            5, 5, 5, 5, 3, 3, 3, 3,
-                            5, 5, 4, 4, 3, 3, 5, 5,
-                            1, 1, 1, 1, 1, 1, 1, 1,
-                            2, 2, 3, 3, 4, 4, 1, 1,
-                            2, 2, 3, 3, 4, 4, 2, 2,
-                            5, 5, 4, 4, 3, 3, 2, 2,
-                            1, 1, 1, 1, 1, 1, 1, 1];
+// ---------------------------------------------------------------------------
+// 1. DATA MODELS
+// ---------------------------------------------------------------------------
 
-var recordedFrequencies;
+class Song {
+  final String title;
+  final int bpm;
+  final List<int> midiNotes; 
 
-int BPM = 100;
-
-void main() async {
-  // Create list of recorded frequencies
-  recordedFrequencies = List.filled(referenceFingerings.length, 0);
-  
-  runApp(const MainApp());
+  Song({required this.title, required this.bpm, required this.midiNotes});
 }
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    /*return const MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Text('Hello World!'),
-        ),
+class SongDatabase {
+  static List<Song> getSongs() {
+    return [
+      Song(
+        title: "Twinkle Twinkle Little Star",
+        bpm: 80,
+        midiNotes: [60, 60, 67, 67, 69, 69, 67, 67, 65, 65, 64, 64, 62, 62, 60, 60],
       ),
-    );*/
-    return MaterialApp(home: PitchDetectionPage());
+      Song(
+        title: "Mary Had a Little Lamb",
+        bpm: 100,
+        midiNotes: [64, 62, 60, 62, 64, 64, 64, 64, 62, 62, 62, 62, 64, 67, 67, 67],
+      ),
+      Song(
+        title: "C Major Scale",
+        bpm: 60,
+        midiNotes: [60, 62, 64, 65, 67, 69, 71, 72],
+      )
+    ];
   }
 }
 
-// Page to display current pitch within last 100ms
-class PitchDetectionPage extends StatefulWidget {
-  const PitchDetectionPage({super.key});
-  
-  @override
-  State<PitchDetectionPage> createState() => PitchDetectionState();
-  
+class ScoreCalculator {
+  static double calculateScore(List<int> reference, List<int> recorded) {
+    if (reference.isEmpty) return 0.0;
+    int correctHits = 0;
+    for (int i = 0; i < reference.length; i++) {
+      if (i >= recorded.length) break;
+      if (reference[i] == recorded[i]) correctHits++;
+      else if (reference[i] == 0 && recorded[i] == 0) correctHits++;
+    }
+    return (correctHits / reference.length) * 100;
+  }
 }
 
-// Class to get and display current pitch within 100 ms
-class PitchDetectionState extends State<PitchDetectionPage> {  
-  double? _frequency;
+// ---------------------------------------------------------------------------
+// 2. MAIN APP & NAVIGATION
+// ---------------------------------------------------------------------------
 
-  StreamSubscription<Map<String, dynamic>>? _pitchSubscription;
-  // Pitch detector
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MusicApp());
+}
+
+class MusicApp extends StatelessWidget {
+  const MusicApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Piano Trainer',
+      theme: ThemeData(primarySwatch: Colors.blue, useMaterial3: true),
+      home: const MainScreen(), // We now point to a MainScreen with Tabs
+    );
+  }
+}
+
+class MainScreen extends StatefulWidget {
+  const MainScreen({super.key});
+
+  @override
+  State<MainScreen> createState() => _MainScreenState();
+}
+
+class _MainScreenState extends State<MainScreen> {
+  int _selectedIndex = 0;
+
+  // The two main pages of our app
+  final List<Widget> _pages = [
+    const SongSelectionPage(),
+    const HistoryPage(),
+  ];
+
+  void _onItemTapped(int index) {
+    setState(() {
+      _selectedIndex = index;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: _pages[_selectedIndex],
+      bottomNavigationBar: BottomNavigationBar(
+        items: const <BottomNavigationBarItem>[
+          BottomNavigationBarItem(icon: Icon(Icons.music_note), label: 'Songs'),
+          BottomNavigationBarItem(icon: Icon(Icons.history), label: 'History'),
+        ],
+        currentIndex: _selectedIndex,
+        selectedItemColor: Colors.blue,
+        onTap: _onItemTapped,
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. SCREENS
+// ---------------------------------------------------------------------------
+
+// --- Tab 1: Song List ---
+class SongSelectionPage extends StatelessWidget {
+  const SongSelectionPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final songs = SongDatabase.getSongs();
+    return Scaffold(
+      appBar: AppBar(title: const Text("Select a Song")),
+      body: ListView.builder(
+        itemCount: songs.length,
+        itemBuilder: (context, index) {
+          final song = songs[index];
+          return Card(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: ListTile(
+              leading: CircleAvatar(child: Text("${index + 1}")),
+              title: Text(song.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text("BPM: ${song.bpm}"),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => PitchDetectionPage(selectedSong: song)),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// --- Tab 2: History Page ---
+class HistoryPage extends StatelessWidget {
+  const HistoryPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // Get data from our service
+    final history = HistoryService.getHistory();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text("Practice History")),
+      body: history.isEmpty
+          ? const Center(child: Text("No attempts yet. Go play a song!", style: TextStyle(color: Colors.grey)))
+          : ListView.builder(
+              itemCount: history.length,
+              itemBuilder: (context, index) {
+                final record = history[index];
+                
+                // Color code the score
+                Color scoreColor = Colors.red;
+                if (record.score > 80) scoreColor = Colors.green;
+                else if (record.score > 50) scoreColor = Colors.orange;
+
+                return Card(
+                  margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: ListTile(
+                    leading: Icon(Icons.grade, color: scoreColor),
+                    title: Text(record.songTitle, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      "${record.date.month}/${record.date.day} at ${record.date.hour}:${record.date.minute.toString().padLeft(2, '0')}",
+                    ),
+                    trailing: Text(
+                      "${record.score.toStringAsFixed(1)}%",
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: scoreColor),
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+// --- The Game/Recorder Screen ---
+class PitchDetectionPage extends StatefulWidget {
+  final Song selectedSong;
+  const PitchDetectionPage({super.key, required this.selectedSong});
+
+  @override
+  State<PitchDetectionPage> createState() => PitchDetectionState();
+}
+
+class PitchDetectionState extends State<PitchDetectionPage> {
   final pitchDetector = FlutterPitchDetection();
-
-  int midiNote = 0;
-
+  Timer? _recordingTimer;
+  List<int> recordedFrequencies = [];
+  int currentMidiNote = 0;
   bool isRecording = false;
-
-  final stopwatch = Stopwatch();
-  int targetIndex = 0;
-  double eightNoteMS = 1000 / (BPM / 60) / 2;
+  int currentIndex = 0;
+  String statusMessage = "Ready";
 
   @override
   void initState() {
     super.initState();
+    recordedFrequencies = List.filled(widget.selectedSong.midiNotes.length, 0);
   }
 
-  // Function to get MIDI note from the recording
-  void startRecording() async {
-    targetIndex = 0;
-    try {
-      await pitchDetector.startDetection();
-    } catch (e) {
-      debugPrint("Start Recording Error: $e");
-    }
-    stopwatch.start();
+  @override
+  void dispose() {
+    _recordingTimer?.cancel();
+    pitchDetector.stopDetection();
+    super.dispose();
+  }
 
-    // Setup for the tempo as for some reason going straight into the recording makes the stopwatch immediate
-    while (targetIndex < 5) {
-      if (stopwatch.elapsedMilliseconds >= (eightNoteMS).round()) {
-        targetIndex++;
-        stopwatch.reset();
+  Future<void> startRecording() async {
+    setState(() {
+      isRecording = true;
+      currentIndex = 0;
+      statusMessage = "Get Ready...";
+      recordedFrequencies = List.filled(widget.selectedSong.midiNotes.length, 0);
+    });
+
+    try { await pitchDetector.startDetection(); } catch (e) { debugPrint("$e"); }
+
+    double eightNoteDurationMs = (60000 / widget.selectedSong.bpm) / 2;
+    int ticks = 0;
+    int preRollBeats = 4; 
+
+    _recordingTimer = Timer.periodic(Duration(milliseconds: eightNoteDurationMs.round()), (timer) async {
+      if (!mounted) return;
+
+      if (ticks < preRollBeats) {
+        setState(() => statusMessage = "Starts in: ${preRollBeats - ticks}");
+        ticks++;
+        return;
       }
-      if (stopwatch.elapsedMilliseconds > (eightNoteMS).round()) {
-        stopwatch.reset();
-      }
-    }
-    targetIndex = 0;
-    stopwatch.stop();
-    stopwatch.reset();
 
-    stopwatch.start();
-    while (targetIndex < referenceFrequencies.length) {
-      // Most of this function is copied from the flutter_pitch_detection documentation
-      try {
-        
-        if (stopwatch.elapsedMilliseconds >= (eightNoteMS).round()) {
-          recordedFrequencies[targetIndex] = midiNote;
-          targetIndex = targetIndex + 1;
-          if (stopwatch.elapsedMilliseconds > (eightNoteMS).round()) {
-            stopwatch.reset();
-          }
-        }
+      if (currentIndex < widget.selectedSong.midiNotes.length) {
+        int detectedNote = 0;
+        try { detectedNote = await pitchDetector.getMidiNote(); } catch (e) {}
+        if (detectedNote > 108) detectedNote = 0;
 
-        if (stopwatch.elapsedMilliseconds > (eightNoteMS).round()) {
-          targetIndex++;
-          stopwatch.reset();
-        }
-
-        int newMidiNote = await pitchDetector.getMidiNote();
         setState(() {
-          if (newMidiNote < 0) {
-            midiNote = 0;
-          } else {
-            midiNote = newMidiNote;
-          }
+          statusMessage = "Recording...";
+          currentMidiNote = detectedNote > 0 ? detectedNote : 0;
+          recordedFrequencies[currentIndex] = currentMidiNote;
+          currentIndex++;
         });
- 
-      } catch (e) {
-        debugPrint("Start Recording Error: $e");
+      } else {
+        finishRecording();
       }
-    }
-    stopwatch.stop();
-    try {
-      await _pitchSubscription?.cancel();
-      _pitchSubscription = null;
-
-      await pitchDetector.stopDetection();
-      setState(() {
-        isRecording = false;
-      });
-    }
-    catch (e) {
-      debugPrint("Stop Recording Error: $e");
-    }
-    print(recordedFrequencies);
+    });
   }
 
-  // Debugging button to start recording the audio
-  Widget _startButton(Size size) {
-    return SizedBox (
-      height: size.height * 0.1,
-      width: size.width * 0.1,
-      child: IconButton(
-        onPressed: startRecording,
-        icon: Icon(Icons.play_arrow_rounded, color: Colors.black,)
-      ),
+  void finishRecording() async {
+    _recordingTimer?.cancel();
+    await pitchDetector.stopDetection();
+    
+    double score = ScoreCalculator.calculateScore(widget.selectedSong.midiNotes, recordedFrequencies);
+
+    // --- SAVE TO HISTORY HERE ---
+    HistoryService.addResult(widget.selectedSong.title, score);
+
+    setState(() {
+      isRecording = false;
+      statusMessage = "Score: ${score.toStringAsFixed(1)}%";
+    });
+
+    if (!mounted) return;
+
+    showDialog(
+      context: context, 
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text("Results"),
+        content: Text("You scored ${score.toStringAsFixed(1)}%"),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context); // Close dialog
+              Navigator.pop(context); // Go back to song list
+            }, 
+            child: const Text("Back to Menu")
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context); // Close dialog
+              setState(() { currentIndex = 0; currentMidiNote = 0; statusMessage = "Ready"; });
+            }, 
+            child: const Text("Retry")
+          )
+        ],
+      )
     );
   }
 
-  // Method to return frequency as text
   @override
   Widget build(BuildContext context) {
-    Size size = MediaQuery.of(context).size;
+    int targetNote = 0;
+    if (currentIndex < widget.selectedSong.midiNotes.length) {
+      targetNote = widget.selectedSong.midiNotes[currentIndex];
+    }
+    bool isCorrect = (targetNote == currentMidiNote);
     
-    return MaterialApp(
-      home: Scaffold(
-        appBar: AppBar(title: const Text('Pitch detector')),
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text("Current Index: $targetIndex", style: TextStyle(fontSize: 20)),
-              Text("", style: TextStyle(fontSize:18)),
-              Text("Midi Note: $midiNote", style: TextStyle(fontSize: 18)),
-              !isRecording ? _startButton(size) : Text("Blank"),
-            ],
-          ),
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.selectedSong.title)),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(statusMessage, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 30),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                Column(
+                  children: [
+                    const Text("Target", style: TextStyle(color: Colors.grey)),
+                    const SizedBox(height: 10),
+                    CircleAvatar(
+                      radius: 40, 
+                      backgroundColor: Colors.grey.shade200, 
+                      child: Text(MidiUtil.getName(targetNote), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold))
+                    ),
+                  ],
+                ),
+                Column(
+                  children: [
+                    const Text("You", style: TextStyle(color: Colors.grey)),
+                    const SizedBox(height: 10),
+                    CircleAvatar(
+                      radius: 40,
+                      backgroundColor: isRecording ? (isCorrect ? Colors.green.shade100 : Colors.red.shade100) : Colors.transparent,
+                      child: Text(
+                        MidiUtil.getName(currentMidiNote), 
+                        style: TextStyle(
+                          fontSize: 24, 
+                          fontWeight: FontWeight.bold,
+                          color: isRecording ? (isCorrect ? Colors.green : Colors.red) : Colors.black
+                        )
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 50),
+            if (!isRecording)
+              ElevatedButton.icon(
+                onPressed: startRecording,
+                icon: const Icon(Icons.play_arrow),
+                label: const Text("Start Recording"),
+              )
+            else
+              const CircularProgressIndicator()
+          ],
         ),
       ),
     );
